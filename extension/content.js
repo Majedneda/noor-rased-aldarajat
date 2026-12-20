@@ -358,6 +358,8 @@
     details { margin: 4px 0; }
     details summary { cursor: pointer; }
     details ul { margin: 4px 0 4px; padding: 0 18px 0 0; max-height: 120px; overflow-y: auto; font-size: 12.5px; }
+    .linkbox { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #c9d3cf; }
+    .linkbox .btns { margin-top: 4px; }
     .note { background: #eef6ff; border: 1px solid #bcd7f5; color: #17406e; border-radius: 8px; padding: 6px 10px; margin-top: 8px; font-size: 12.5px; }
     .err { background: #fdecea; border: 1px solid #f1b0ab; color: #7a1710; border-radius: 8px; padding: 6px 10px; }
   `;
@@ -406,6 +408,13 @@
             <label class="t">١) ملف الإكسل</label>
             <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv">
             <div class="muted" id="fileinfo"></div>
+            <div class="linkbox">
+              <div class="muted" id="linkinfo"></div>
+              <div class="btns">
+                <button class="btn-alt" id="linkRead" type="button" hidden>تحديث من الملف المربوط</button>
+                <button class="btn-alt" id="linkPick" type="button">ربط ملف متزامن (OneDrive)</button>
+              </div>
+            </div>
           </div>
 
           <div id="cfg" hidden>
@@ -442,6 +451,8 @@
     $('pill').addEventListener('click', () => togglePanel(true));
     $('min').addEventListener('click', () => togglePanel(false));
     $('file').addEventListener('change', onFile);
+    $('linkPick').addEventListener('click', () => openLink('pick'));
+    $('linkRead').addEventListener('click', () => openLink('read'));
     $('sheet').addEventListener('change', () => { S.sel.sheet = $('sheet').value; autoGuess(); persist(); renderCfg(); });
     $('hdr').addEventListener('change', () => {
       const v = Math.max(1, parseInt($('hdr').value, 10) || 1);
@@ -493,29 +504,78 @@
     if (!f) return;
     const fr = new FileReader();
     fr.onerror = () => showError('تعذّرت قراءة الملف.');
-    fr.onload = () => {
-      try {
-        const wb = XLSX.read(new Uint8Array(fr.result), { type: 'array', cellDates: false });
-        const sheets = {};
-        wb.SheetNames.forEach((n) => {
-          sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: true });
-        });
-        const names = Object.keys(sheets).filter((n) => sheets[n].length);
-        if (!names.length) { showError('الملف لا يحتوي على بيانات.'); return; }
-        S = freshState();
-        S.fileName = f.name;
-        S.sheets = {};
-        names.forEach((n) => { S.sheets[n] = sheets[n]; });
-        S.sel.sheet = names[0];
-        autoGuess();
-        persist();
-        renderCfg();
-        $('report').hidden = true;
-      } catch (e) {
-        showError('تعذّر فتح الملف: ' + (e && e.message ? e.message : e));
-      }
-    };
+    fr.onload = () => loadWorkbook(fr.result, f.name);
     fr.readAsArrayBuffer(f);
+  }
+
+  /** يقرأ مصنف إكسل من ArrayBuffer ويجعله الملف الحالي (يُستعمل للرفع اليدوي وللملف المربوط). */
+  function loadWorkbook(buf, name) {
+    try {
+      const wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false });
+      const sheets = {};
+      wb.SheetNames.forEach((n) => {
+        sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: true });
+      });
+      const names = Object.keys(sheets).filter((n) => sheets[n].length);
+      if (!names.length) { showError('الملف لا يحتوي على بيانات.'); return false; }
+      S = freshState();
+      S.fileName = name;
+      S.sheets = {};
+      names.forEach((n) => { S.sheets[n] = sheets[n]; });
+      S.sel.sheet = names[0];
+      autoGuess();
+      persist();
+      renderCfg();
+      $('report').hidden = true;
+      return true;
+    } catch (e) {
+      showError('تعذّر فتح الملف: ' + (e && e.message ? e.message : e));
+      return false;
+    }
+  }
+
+  /* ───────────────────── الملف المربوط (مجلد OneDrive المتزامن) ─────────────────────
+   * يُختار الملف مرة واحدة في نافذة صغيرة تابعة للإضافة (link.html)، ويُحفظ مقبضه داخل الإضافة،
+   * ثم يُقرأ منه أحدث محتوى عند كل تحديث. لا شبكة ولا صلاحيات إضافية. */
+  const LINK_RESULT = 'nge_link_result';
+  const LINK_META = 'nge_link_meta';
+  let pendingReq = '';
+
+  function b64ToBuf(b64) {
+    const bin = atob(b64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u.buffer;
+  }
+
+  function renderLink(meta) {
+    const has = !!(meta && meta.name);
+    $('linkRead').hidden = !has;
+    $('linkPick').textContent = has ? 'تغيير الملف المربوط' : 'ربط ملف متزامن (OneDrive)';
+    $('linkinfo').textContent = has
+      ? `الملف المربوط: ${meta.name}`
+      : 'يمكنك ربط ملف إكسل من مجلد OneDrive المتزامن على جهازك، ثم تحديثه بضغطة واحدة.';
+  }
+
+  function openLink(mode) {
+    pendingReq = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    try {
+      chrome.runtime.sendMessage({ type: 'nge-open-link', req: pendingReq, mode }, () => {
+        if (chrome.runtime.lastError) showError('تعذّر فتح نافذة الربط. أعد تحميل الصفحة وحاول مرة أخرى.');
+      });
+    } catch (e) {
+      showError('تعذّر فتح نافذة الربط. أعد تحميل الصفحة وحاول مرة أخرى.');
+    }
+  }
+
+  function onLinkResult(r) {
+    if (!r || !pendingReq || r.req !== pendingReq) return;
+    pendingReq = '';
+    try { chrome.storage.local.remove(LINK_RESULT); } catch (e) { /* تجاهل */ }
+    if (r.error) { showError(r.error); return; }
+    if (r.b64 && loadWorkbook(b64ToBuf(r.b64), r.name || 'ملف مربوط')) {
+      $('fileinfo').textContent += r.mtime ? ` — آخر تعديل للملف: ${new Date(r.mtime).toLocaleString('ar-SA-u-nu-latn')}` : '';
+    }
   }
 
   function autoGuess() {
@@ -643,6 +703,15 @@
         if (m && m.type === 'nge-toggle') togglePanel($('panel').hidden);
       });
     } catch (e) { /* تجاهل */ }
+    try {
+      chrome.storage.local.remove(LINK_RESULT); // أي بيانات ربط عالقة من جلسة سابقة
+      chrome.storage.local.get(LINK_META, (o) => renderLink(o && o[LINK_META]));
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area && area !== 'local') return;
+        if (ch[LINK_RESULT] && ch[LINK_RESULT].newValue) onLinkResult(ch[LINK_RESULT].newValue);
+        if (LINK_META in ch) renderLink(ch[LINK_META].newValue);
+      });
+    } catch (e) { renderLink(null); }
     const saved = await store.get();
     if (saved && saved.fileName && saved.ts && Date.now() - saved.ts < TTL_MS && saved.sheets && saved.sel) {
       S = saved;
@@ -657,7 +726,7 @@
 
   // للاختبار الآلي فقط
   if (typeof window !== 'undefined') {
-    window.__ngeTest = { normId, idKey, normGrade, guessHeaderRow, guessCols, colLetter };
+    window.__ngeTest = { normId, idKey, normGrade, guessHeaderRow, guessCols, colLetter, onLinkResult, openLink, b64ToBuf, setPending(v) { pendingReq = v; } };
   }
 
   boot();

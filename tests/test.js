@@ -52,7 +52,8 @@ const html = `<!doctype html><html><body>
 const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://noor.moe.gov.sa/Noor/EduWaveEducational/DegreesEducationalPathSystem.aspx', pretendToBeVisual: true });
 const w = dom.window;
 const store = {};
-let __msgCb; w.chrome = { runtime: { onMessage: { addListener(f){ __msgCb = f; } } }, storage: { local: {
+let __msgCb, __chgCb; const __sent = [];
+w.chrome = { runtime: { onMessage: { addListener(f){ __msgCb = f; } }, sendMessage(m, cb) { __sent.push(m); if (cb) cb(); } }, storage: { onChanged: { addListener(f) { __chgCb = f; } }, local: {
   get(k, cb) { const o = {}; (Array.isArray(k) ? k : [k]).forEach((x) => { if (x in store) o[x] = store[x]; }); cb(o); },
   set(o) { Object.assign(store, JSON.parse(JSON.stringify(o))); },
   remove(k) { delete store[k]; },
@@ -167,6 +168,51 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   __msgCb({ type: 'nge-toggle' }); assert.ok(!q('panel').hidden);
   __msgCb({ type: 'nge-toggle' }); assert.ok(q('panel').hidden);
   console.log('toolbar-icon toggle OK');
+
+  // ───── الملف المربوط (OneDrive المتزامن) ─────
+  q('min').click(); q('pill').click();
+  assert.ok(q('linkRead').hidden, 'زر التحديث مخفي قبل الربط');
+  assert.match(q('linkinfo').textContent, /OneDrive/);
+  __chgCb({ nge_link_meta: { newValue: { name: 'درجات-المشتركة.xlsx' } } }, 'local');
+  assert.ok(!q('linkRead').hidden, 'زر التحديث يظهر بعد الربط');
+  assert.match(q('linkinfo').textContent, /درجات-المشتركة\.xlsx/);
+
+  // الضغط على «تحديث» يرسل طلب فتح نافذة الربط
+  q('linkRead').click();
+  assert.strictEqual(__sent.length, 1);
+  assert.strictEqual(__sent[0].type, 'nge-open-link');
+  assert.strictEqual(__sent[0].mode, 'read');
+  const req1 = __sent[0].req;
+  assert.ok(req1 && req1.length > 6);
+
+  // نتيجة بطلب مختلف تُتجاهل
+  __chgCb({ nge_link_result: { newValue: { req: 'other', name: 'x.xlsx', b64: buf.toString('base64') } } }, 'local');
+  assert.ok(q('cfg').hidden, 'نتيجة طلب غريب لا تُحمَّل');
+
+  // نتيجة بالطلب الصحيح تُحمَّل كأنها رُفعت يدوياً
+  store.nge_link_result = { req: req1 };
+  __chgCb({ nge_link_result: { newValue: { req: req1, name: 'درجات-المشتركة.xlsx', mtime: Date.now(), b64: buf.toString('base64') } } }, 'local');
+  assert.ok(!q('cfg').hidden, 'الملف المربوط يُحمَّل');
+  assert.match(q('fileinfo').textContent, /درجات-المشتركة\.xlsx/);
+  assert.ok(!('nge_link_result' in store), 'تُمسح بيانات الربط المؤقتة بعد التحميل');
+  assert.strictEqual(q('cId').value, '1');
+  assert.strictEqual(q('c40').value, '3');
+  assert.strictEqual(q('c60').value, '4');
+  // لا يُحمَّل نفس الطلب مرتين
+  q('wipe').click();
+  __chgCb({ nge_link_result: { newValue: { req: req1, name: 'x.xlsx', b64: buf.toString('base64') } } }, 'local');
+  assert.ok(q('cfg').hidden, 'الطلب يُستهلك مرة واحدة');
+
+  // خطأ من نافذة الربط يظهر للمستخدم
+  q('linkPick').click();
+  assert.strictEqual(__sent[1].mode, 'pick');
+  __chgCb({ nge_link_result: { newValue: { req: __sent[1].req, error: 'لم يُمنح الإذن بقراءة الملف.' } } }, 'local');
+  assert.match(q('report').textContent, /لم يُمنح الإذن/);
+
+  // فك الربط يخفي زر التحديث
+  __chgCb({ nge_link_meta: { newValue: undefined } }, 'local');
+  assert.ok(q('linkRead').hidden);
+  console.log('linked-file flow OK');
   console.log('\nALL TESTS PASSED');
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>ربط ملف الإكسل</title>
+  <style>
+    body { font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; margin: 0; padding: 18px; color: #1f2933; background: #f6faf8; font-size: 14px; line-height: 1.7; }
+    h1 { font-size: 16px; margin: 0 0 10px; color: #0b4f3a; }
+    #msg { min-height: 48px; }
+    .err { background: #fdecea; border: 1px solid #f1b0ab; color: #7a1710; border-radius: 8px; padding: 8px 10px; }
+    .ok { color: #0a7a4f; font-weight: 700; }
+    .muted { color: #5b6b66; font-size: 12.5px; }
+    button { cursor: pointer; border-radius: 8px; font-size: 14px; padding: 9px 14px; border: 1px solid #0b6b4d; background: #0b6b4d; color: #fff; font-weight: 700; margin: 6px 0 0; }
+    button.alt { background: #fff; color: #0b6b4d; }
+    button[hidden] { display: none; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <h1>ربط ملف إكسل من OneDrive المتزامن</h1>
+  <div id="msg"></div>
+  <div class="row">
+    <button id="pick" type="button" hidden>اختيار ملف الإكسل</button>
+    <button id="allow" type="button" hidden>السماح بقراءة الملف المربوط</button>
+    <button id="unlink" class="alt" type="button" hidden>إلغاء الربط</button>
+  </div>
+  <p class="muted" id="hint"></p>
+  <script src="link.js"></script>
+</body>
+</html>

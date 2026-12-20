@@ -1,12 +1,13 @@
 {
   "name": "noor-rased-aldarajat",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "راصد درجات مادة المهارات الرقمية للمرحلة الابتدائية - إضافة كروم",
   "scripts": {
     "test": "node tests/test.js",
     "check": "node --check extension/content.js && node --check extension/background.js",
-    "build": "bash scripts/build.sh"
+    "build": "bash scripts/build.sh",
+    "test:e2e": "node tests/e2e-linked-file.js"
   },
   "devDependencies": {
     "jsdom": "^24.1.3",

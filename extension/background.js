@@ -23,3 +23,16 @@ chrome.action.onClicked.addListener(async (tab) => {
     }
   }
 });
+
+// فتح نافذة صغيرة لربط ملف إكسل متزامن (OneDrive) أو قراءته؛ اختيار الملف يحتاج صفحة تابعة للإضافة.
+chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (!m || m.type !== 'nge-open-link') return;
+  if (!sender || sender.id !== chrome.runtime.id || !sender.tab || !NOOR.test(sender.tab.url || '')) return;
+  const mode = m.mode === 'pick' ? 'pick' : 'read';
+  const req = String(m.req || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
+  const url = chrome.runtime.getURL('link.html') + `?req=${req}&mode=${mode}`;
+  chrome.windows.create({ url, type: 'popup', width: 480, height: 380 }, () => {
+    sendResponse({ ok: !chrome.runtime.lastError });
+  });
+  return true;
+});
