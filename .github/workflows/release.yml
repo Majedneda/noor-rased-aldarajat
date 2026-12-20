@@ -1,0 +1,30 @@
+name: Release
+# يعمل عند دفع وسم بصيغة v1.2.3 ويطابق إصدار extension/manifest.json
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - name: تحقق من تطابق الوسم مع إصدار manifest
+        run: |
+          V=$(node -p "require('./extension/manifest.json').version")
+          if [ "v$V" != "${GITHUB_REF_NAME}" ]; then
+            echo "الوسم ${GITHUB_REF_NAME} لا يطابق إصدار manifest (v$V)"; exit 1
+          fi
+      - run: npm run build
+      - name: إنشاء الإصدار وإرفاق الزيب
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/*.zip --title "${GITHUB_REF_NAME}" --generate-notes

@@ -1,0 +1,36 @@
+name: Publish to Chrome Web Store
+# يدوي فقط (Actions > Publish to Chrome Web Store > Run workflow).
+# يحتاج أربعة أسرار في Settings > Secrets and variables > Actions:
+#   CWS_EXTENSION_ID, CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN
+# لا يعمل إن كان الإصدار السابق ما زال قيد المراجعة في السوق.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'وسم الإصدار المراد نشره (مثل v1.0.4)'
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - name: رفع الحزمة وإرسالها للمراجعة
+        env:
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          ZIP=$(ls dist/*.zip)
+          npx --yes chrome-webstore-upload-cli@3 upload --source "$ZIP" --auto-publish
